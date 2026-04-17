@@ -11,20 +11,36 @@ from app.schemas.discovery import (
     DiscoverySearchCreate,
 )
 from app.schemas.intake import InvestorImportRequest, InvestorImportRow
-from app.services.discovery_providers.base import DiscoveryProvider
+from app.services.discovery_providers.registry import ProviderRegistry
 from app.services.investor_intake_service import InvestorIntakeService
 
 
 class DiscoveryService:
-    def __init__(self, db: Session, provider: DiscoveryProvider) -> None:
+    def __init__(self, db: Session, registry: ProviderRegistry) -> None:
         self._db = db
-        self._provider = provider
+        self._registry = registry
 
     # ------------------------------------------------------------------
     # Search lifecycle
     # ------------------------------------------------------------------
 
     def create_search(self, body: DiscoverySearchCreate) -> DiscoverySearch:
+        if body.source_type not in self._registry.supported_source_types():
+            self._db.add(EventLog(
+                entity_type="discovery_search",
+                entity_id="rejected",
+                action="discovery.unsupported_source_rejected",
+                payload_json={
+                    "source_type": body.source_type,
+                    "query_name": body.query_name,
+                },
+            ))
+            self._db.commit()
+            supported = ", ".join(sorted(self._registry.supported_source_types()))
+            raise ValueError(
+                f"Unsupported source_type '{body.source_type}'. Supported: {supported}"
+            )
+
         search = DiscoverySearch(
             query_name=body.query_name,
             campaign_id=body.campaign_id,
@@ -56,7 +72,16 @@ class DiscoveryService:
         search.status = "running"
         self._db.flush()
 
-        candidates = self._provider.search(
+        # Route to the correct provider based on stored source_type
+        provider = self._registry.get(search.source_type)
+        self._db.add(EventLog(
+            entity_type="discovery_search",
+            entity_id=search_id,
+            action="discovery.provider_selected",
+            payload_json={"source_type": search.source_type},
+        ))
+
+        candidates = provider.search(
             region=search.region,
             country=search.country,
             thesis=search.thesis,
@@ -128,6 +153,7 @@ class DiscoveryService:
                 "new_results": new_count,
                 "duplicate_results": dup_count,
                 "total_results": search.result_count,
+                "source_type": search.source_type,
             },
         ))
         self._db.commit()
@@ -152,7 +178,6 @@ class DiscoveryService:
         search = self._db.get(DiscoverySearch, result.search_id)
         campaign_id = search.campaign_id if search else None
 
-        # Build intake row from discovery result
         row = InvestorImportRow(
             investor_name=result.investor_name,
             person_name=result.person_name,
@@ -174,7 +199,6 @@ class DiscoveryService:
         summary = svc.process_import(request)
         row_result = summary.rows[0]
 
-        # Update review_status
         result.review_status = "promoted"
         self._db.add(EventLog(
             entity_type="discovery_result",

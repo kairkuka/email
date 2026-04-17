@@ -87,3 +87,10 @@ class BulkPromoteResponse(BaseModel):
     promoted: int
     skipped: int
     results: list[DiscoveryPromoteResponse]
+
+
+class DiscoverySourceInfo(BaseModel):
+    source_type: str
+    display_name: str
+    description: str
+    active: bool

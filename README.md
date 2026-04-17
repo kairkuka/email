@@ -148,26 +148,42 @@ Duplicates within the same request batch are also detected. Duplicate investors 
 
 ## Investor Discovery
 
-The discovery workflow lets you search for investor candidates, review them, and promote selected results directly into the CRM.  V1 uses a provider abstraction so real data sources (Crunchbase, Apollo, LinkedIn, etc.) can be wired in later without changing any service or endpoint code.  The default V1 provider is a deterministic mock — no external network calls occur.
+The discovery workflow lets you search for investor candidates, review them, and promote selected results directly into the CRM.  Source routing is controlled by `source_type` on each search — different adapters return different candidate pools with no changes to endpoints or service logic.
 
-### Provider abstraction
+### Provider abstraction and registry
 
 ```
 app/services/discovery_providers/
-  base.py           DiscoveryProvider protocol + CandidateRow dataclass
-  mock_provider.py  Deterministic mock — 5 candidates across all supported regions
+  base.py                    DiscoveryProvider protocol + CandidateRow dataclass
+  registry.py                ProviderRegistry — maps source_type → provider instance
+  mock_provider.py           Mock: 5 deterministic candidates across all regions (dev/test)
+  manual_curated_provider.py ManualCurated: hand-curated fixture dataset by region/thesis
+  seed_list_provider.py      SeedList: static seed pool from conference/press coverage
 ```
 
-Real providers implement the same `search(region, country, thesis, stage) -> list[CandidateRow]` interface and can be injected via the `get_discovery_provider` dependency in `deps.py`.
+Real providers (Crunchbase, Apollo, LinkedIn, etc.) implement the `DiscoveryProvider` protocol and are registered in `registry.py`.  Nothing in route handlers or the service layer changes when a new provider is added.
+
+The registry is provided via `get_discovery_provider_registry()` in `deps.py` and injected into `DiscoveryService`.  `source_type` on each `DiscoverySearch` controls which adapter is selected at run time.
+
+### Supported source types
+
+| `source_type` | Description |
+|---------------|-------------|
+| `mock` | Deterministic mock candidates for development and automated tests |
+| `manual_curated` | Hand-curated internal fixture dataset organized by region and thesis |
+| `seed_list` | Static seed pool from public conference lists and press coverage |
+
+Unsupported `source_type` values are rejected with HTTP 422 at search creation time.  A `discovery.unsupported_source_rejected` EventLog entry is written.
 
 ### Endpoints
 
 | Method | Path | Description |
 |--------|------|-------------|
+| `GET` | `/api/v1/discovery/sources` | List supported source types with display_name, description, active flag |
 | `POST` | `/api/v1/discovery/searches` | Create a discovery search definition |
 | `GET` | `/api/v1/discovery/searches` | List searches (filter by `campaign_id`, `status`) |
 | `GET` | `/api/v1/discovery/searches/{id}` | Get one search |
-| `POST` | `/api/v1/discovery/searches/{id}/run` | Execute search using configured provider |
+| `POST` | `/api/v1/discovery/searches/{id}/run` | Execute search using the search's `source_type` provider |
 | `GET` | `/api/v1/discovery/searches/{id}/results` | List results (filter by `review_status`, `country`, `region`) |
 | `PATCH` | `/api/v1/discovery/results/{id}` | Update `review_status` or `notes` |
 | `POST` | `/api/v1/discovery/results/{id}/promote` | Promote one result into CRM |

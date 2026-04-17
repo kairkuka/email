@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.api.v1.deps import Pagination, get_db, get_discovery_provider
+from app.api.v1.deps import Pagination, get_db, get_discovery_provider_registry
 from app.models.discovery_result import DiscoveryResult
 from app.models.discovery_search import DiscoverySearch
 from app.schemas.common import Page
@@ -14,8 +14,9 @@ from app.schemas.discovery import (
     DiscoveryRunResponse,
     DiscoverySearchCreate,
     DiscoverySearchRead,
+    DiscoverySourceInfo,
 )
-from app.services.discovery_providers.base import DiscoveryProvider
+from app.services.discovery_providers.registry import ProviderRegistry
 from app.services.discovery_service import DiscoveryService
 
 router = APIRouter()
@@ -23,9 +24,9 @@ router = APIRouter()
 
 def _get_svc(
     db: Session = Depends(get_db),
-    provider: DiscoveryProvider = Depends(get_discovery_provider),
+    registry: ProviderRegistry = Depends(get_discovery_provider_registry),
 ) -> DiscoveryService:
-    return DiscoveryService(db=db, provider=provider)
+    return DiscoveryService(db=db, registry=registry)
 
 
 def _search_or_404(db: Session, search_id: str) -> DiscoverySearch:
@@ -43,6 +44,18 @@ def _result_or_404(db: Session, result_id: str) -> DiscoveryResult:
 
 
 # ------------------------------------------------------------------
+# Sources (literal path — must come before parameterized routes)
+# ------------------------------------------------------------------
+
+
+@router.get("/sources", response_model=list[DiscoverySourceInfo])
+def list_sources(
+    registry: ProviderRegistry = Depends(get_discovery_provider_registry),
+) -> list[dict]:
+    return registry.source_info()
+
+
+# ------------------------------------------------------------------
 # Searches
 # ------------------------------------------------------------------
 
@@ -52,7 +65,10 @@ def create_search(
     body: DiscoverySearchCreate,
     svc: DiscoveryService = Depends(_get_svc),
 ) -> DiscoverySearch:
-    return svc.create_search(body)
+    try:
+        return svc.create_search(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/searches", response_model=Page[DiscoverySearchRead])

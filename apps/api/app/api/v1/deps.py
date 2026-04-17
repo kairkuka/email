@@ -3,8 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.services.discovery_providers.base import DiscoveryProvider
-from app.services.discovery_providers.mock_provider import MockDiscoveryProvider
+from app.services.discovery_providers.registry import ProviderRegistry
 from app.services.mail_providers.microsoft_graph import GraphMailProvider
 from app.services.mail_service import MailService
 from app.services.reply_classifier import ReplyClassifier
@@ -56,8 +55,8 @@ def get_draft_generator() -> DraftGenerator:
     return DraftGenerator()
 
 
-def get_discovery_provider() -> DiscoveryProvider:
-    return MockDiscoveryProvider()
+def get_discovery_provider_registry() -> ProviderRegistry:
+    return ProviderRegistry()
 
 
 def get_region_scoring_helper() -> RegionScoringHelper:
