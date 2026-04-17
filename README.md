@@ -66,3 +66,82 @@ make dev-web
 |-----|-------------|
 | `GET /health` | Root health check |
 | `GET /api/v1/health` | Versioned health check |
+
+## Investor Import
+
+Bulk-import investors (and optionally add them as leads to a campaign) via a single JSON endpoint.
+
+### `POST /api/v1/investors/import`
+
+**Request body**
+
+```json
+{
+  "rows": [
+    {
+      "investor_name": "Example Fund",
+      "person_name": "Jane Smith",
+      "contact_email": "jane@example.com",
+      "region": "MENA",
+      "website": "https://example.com",
+      "linkedin_url": "https://linkedin.com/company/example",
+      "thesis_tags": "b2b-saas, fintech",
+      "stage_focus": "Series A",
+      "country": "UAE",
+      "source": "manual",
+      "notes": "Met at conference"
+    }
+  ],
+  "campaign_id": "optional-campaign-uuid",
+  "dry_run": false
+}
+```
+
+**Normalization rules applied to each row:**
+- `investor_name`, `person_name`, etc. — leading/trailing whitespace stripped; blank strings become `null`
+- `contact_email` — lowercased
+- `website`, `linkedin_url` — trailing slashes stripped
+- `region` — mapped to canonical key (`mena` → `MENA`, `sea` → `Southeast Asia`, `eu` → `Europe`, `usa` → `US`, etc.)
+- `thesis_tags` — accepts a comma-separated string (`"b2b-saas, fintech"`) or a JSON list (`["b2b-saas","fintech"]`)
+- Extra fields in each row are silently ignored
+
+**Deduplication (V1 — exact match only):**
+
+1. `contact_email` (case-insensitive)
+2. `linkedin_url` (case-insensitive)
+3. `website` + `investor_name` (both case-insensitive)
+
+Duplicates within the same request batch are also detected. Duplicate investors are never updated — their existing record is returned.
+
+**Campaign intake:** When `campaign_id` is provided, a `Lead` with `status="sourced"` is created for each new investor. If the investor already has a lead in that campaign the lead row is skipped.
+
+**Dry run:** Set `"dry_run": true` to run normalization and deduplication analysis without persisting any data. The response describes what *would* be created.
+
+**Response** — `InvestorImportSummary`
+
+```json
+{
+  "total_rows": 2,
+  "created_investors": 1,
+  "duplicate_investors": 1,
+  "created_leads": 1,
+  "skipped_leads": 0,
+  "errors": 0,
+  "dry_run": false,
+  "rows": [
+    {
+      "row_index": 0,
+      "investor_name": "Example Fund",
+      "investor_status": "created",
+      "investor_id": "uuid",
+      "duplicate_of": null,
+      "lead_status": "created",
+      "lead_id": "uuid",
+      "error": null
+    }
+  ]
+}
+```
+
+`investor_status` is one of `"created"` | `"duplicate"` | `"error"`.
+`lead_status` is one of `"created"` | `"skipped"` | `null` (when no `campaign_id` was provided).

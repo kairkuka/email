@@ -1,4 +1,10 @@
 from app.schemas.campaign import CampaignCreate, CampaignRead, CampaignUpdate
+from app.schemas.intake import (
+    InvestorImportRequest,
+    InvestorImportRow,
+    InvestorImportSummary,
+    RowImportResult,
+)
 from app.schemas.region_playbook import (
     PreviewDraftRequest,
     PreviewDraftResponse,
@@ -41,6 +47,10 @@ from app.schemas.sequence import (
 
 __all__ = [
     "CampaignCreate",
+    "InvestorImportRequest",
+    "InvestorImportRow",
+    "InvestorImportSummary",
+    "RowImportResult",
     "PreviewDraftRequest",
     "PreviewDraftResponse",
     "RegionPlaybookCreate",

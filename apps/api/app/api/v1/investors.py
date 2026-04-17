@@ -6,7 +6,9 @@ from app.db.session import get_db
 from app.models.investor import Investor
 from app.models.lead import Lead
 from app.schemas.common import Page
+from app.schemas.intake import InvestorImportRequest, InvestorImportSummary
 from app.schemas.investor import InvestorCreate, InvestorRead, InvestorUpdate
+from app.services.investor_intake_service import InvestorIntakeService
 
 router = APIRouter()
 
@@ -61,6 +63,15 @@ def list_investors(
         .all()
     )
     return Page(items=items, total=total, limit=pagination.limit, offset=pagination.offset)
+
+
+@router.post("/import", response_model=InvestorImportSummary, status_code=200)
+def import_investors(
+    body: InvestorImportRequest,
+    db: Session = Depends(get_db),
+) -> InvestorImportSummary:
+    svc = InvestorIntakeService(db=db)
+    return svc.process_import(body)
 
 
 @router.get("/{investor_id}", response_model=InvestorRead)
