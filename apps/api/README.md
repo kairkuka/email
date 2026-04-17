@@ -121,6 +121,48 @@ Filters: `?lead_id=…`, `?classification=interested`, `?matched=true|false`.
 | `bounced`          | `mark_bounced`      | `bounced`          |
 | `unclear`          | `review_manually`   | `replied`          |
 
+### Sequences
+
+Sequences automate multi-step outreach follow-ups. A **SequenceTemplate** holds an ordered list of **SequenceStep** records. Enrolling a lead creates a **LeadSequenceState** that tracks position and schedule.
+
+> **V1 rule:** Sequences generate `approval_status="pending"` drafts only. No message is ever sent without explicit human approval via `POST /drafts/{id}/send`.
+
+#### Stop rules — sequence halts automatically when lead status is any of:
+`replied`, `interested`, `pass`, `bounced`, `do_not_contact`, `rejected`
+
+#### Sequence template endpoints
+
+| Method | Path                                  | Description                                        |
+|--------|---------------------------------------|----------------------------------------------------|
+| POST   | /api/v1/sequences                     | Create template                                    |
+| GET    | /api/v1/sequences                     | List templates (filter: is_active)                 |
+| GET    | /api/v1/sequences/{id}                | Get template by id                                 |
+| PATCH  | /api/v1/sequences/{id}                | Partial update                                     |
+| DELETE | /api/v1/sequences/{id}                | Delete (409 if active enrollments exist)           |
+| POST   | /api/v1/sequences/{id}/steps          | Add a step to a template                           |
+| GET    | /api/v1/sequences/{id}/steps          | List steps (ordered by step_order)                 |
+| POST   | /api/v1/sequences/run-due             | Process all due states — creates pending drafts    |
+
+#### Step management
+
+| Method | Path                                  | Description                                        |
+|--------|---------------------------------------|----------------------------------------------------|
+| PATCH  | /api/v1/sequence-steps/{step_id}      | Update step (subject/body/delay/active)            |
+| DELETE | /api/v1/sequence-steps/{step_id}      | Delete step                                        |
+
+#### Enrollment & state control
+
+| Method | Path                                          | Description                                         |
+|--------|-----------------------------------------------|-----------------------------------------------------|
+| POST   | /api/v1/leads/{lead_id}/sequence-enrollment   | Enroll lead (`start_now=true` fires immediately)    |
+| GET    | /api/v1/lead-sequences/{state_id}             | Get enrollment state                               |
+| POST   | /api/v1/lead-sequences/{state_id}/pause       | Pause (409 if not active)                          |
+| POST   | /api/v1/lead-sequences/{state_id}/resume      | Resume (409 if not paused)                         |
+| POST   | /api/v1/lead-sequences/{state_id}/stop        | Manual stop (`stopped_reason="manual"`)            |
+
+`POST /sequences/run-due` returns `{ processed_count, draft_created_count, skipped_count, stopped_count }`.  
+Sending an approved draft (`POST /drafts/{id}/send`) automatically advances the sequence to the next step (or marks it `completed` if no further active steps remain). Each transition writes an `EventLog` entry.
+
 ### System
 
 | Method | Path              | Description              |
@@ -211,6 +253,7 @@ pytest tests/test_api_investors.py  # investor API tests only
 pytest tests/test_api_leads.py      # lead API tests only
 pytest tests/test_api_drafts.py     # draft + send + message tests only
 pytest tests/test_api_replies.py    # reply sync + classification + reply read tests
+pytest tests/test_api_sequences.py  # sequence builder + scheduler + enrollment tests
 pytest tests/test_db.py             # DB smoke tests only
 ```
 
@@ -221,7 +264,7 @@ All provider-touching tests inject a mock via `app.dependency_overrides[get_mail
 ```
 app/
   api/v1/
-    deps.py         Pagination + get_mail_provider/get_mail_service/get_reply_sync_service
+    deps.py         Pagination + get_mail_provider/get_mail_service/get_reply_sync_service/get_sequence_scheduler
     campaigns.py    Campaign CRUD endpoints
     investors.py    Investor CRUD endpoints
     leads.py        Lead CRUD endpoints
@@ -229,12 +272,16 @@ app/
     messages.py     Message read endpoints (all directions)
     mail.py         POST /mail/sync-replies — trigger inbox sync
     replies.py      GET /replies, GET /replies/{id} — inbound-only view
+    sequences.py    Sequence template CRUD + step management + run-due
+    sequence_steps.py  Step PATCH + DELETE
+    lead_sequences.py  Enrollment + pause/resume/stop
     router.py       Main v1 router (includes all above)
   core/             Config, logging
   db/
     base.py         SQLAlchemy DeclarativeBase
     session.py      Engine + SessionLocal + get_db()
-  models/           ORM models (Campaign, Investor, Lead, Draft, Message, EventLog)
+  models/           ORM models (Campaign, Investor, Lead, Draft, Message, EventLog,
+                              SequenceTemplate, SequenceStep, LeadSequenceState)
   schemas/
     common.py       Page[T] generic response
     campaign.py     CampaignCreate / Read / Update
@@ -243,10 +290,12 @@ app/
     draft.py        DraftCreate / Read / Update
     message.py      MessageRead (all directions) + SendResponse
     reply.py        ReplySyncResponse / ReplyRead / ReplyDetailRead / NextActionSuggestion
+    sequence.py     Sequence/Step/Enrollment schemas + RunDueResponse
   services/
     mail_service.py         MailService orchestrator (validate → send → persist)
     reply_sync_service.py   ReplySyncService (fetch → dedup → match → persist → classify)
     reply_classifier.py     Rule-based ReplyClassifier + NextActionSuggestion mapping
+    sequence_scheduler.py   SequenceScheduler (run_due + advance_after_send)
     mail_providers/
       base.py               MailProvider protocol + SendResult + InboundMessage + ProviderError
       microsoft_graph.py    GraphMailProvider (send + inbox fetch via Graph API)
@@ -255,6 +304,7 @@ migrations/         Alembic migration scripts
   versions/
     9b24de3b708e_initial_schema.py
     2aba6292d31e_add_reply_fields_to_messages.py
+    4c836846f387_add_sequence_tables_and_draft_sequence_state_id.py
 tests/
   conftest.py       In-memory test DB + TestClient setup
   test_api_campaigns.py

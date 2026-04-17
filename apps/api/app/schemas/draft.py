@@ -27,5 +27,6 @@ class DraftRead(BaseModel):
     body: str | None
     variant: str | None
     approval_status: str
+    sequence_state_id: str | None = None
     created_at: datetime
     updated_at: datetime

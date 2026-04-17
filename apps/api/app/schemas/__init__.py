@@ -11,6 +11,17 @@ from app.schemas.reply import (
     ReplyRead,
     ReplySyncResponse,
 )
+from app.schemas.sequence import (
+    EnrollmentRequest,
+    LeadSequenceStateRead,
+    RunDueResponse,
+    SequenceStepCreate,
+    SequenceStepRead,
+    SequenceStepUpdate,
+    SequenceTemplateCreate,
+    SequenceTemplateRead,
+    SequenceTemplateUpdate,
+)
 
 __all__ = [
     "CampaignCreate",
@@ -20,6 +31,7 @@ __all__ = [
     "DraftCreate",
     "DraftRead",
     "DraftUpdate",
+    "EnrollmentRequest",
     "InvestorCreate",
     "InvestorRead",
     "InvestorUpdate",
@@ -28,11 +40,19 @@ __all__ = [
     "LeadRead",
     "LeadUpdate",
     "LeadRef",
+    "LeadSequenceStateRead",
     "MessageRead",
     "NextActionSuggestion",
     "Page",
     "ReplyDetailRead",
     "ReplyRead",
     "ReplySyncResponse",
+    "RunDueResponse",
     "SendResponse",
+    "SequenceStepCreate",
+    "SequenceStepRead",
+    "SequenceStepUpdate",
+    "SequenceTemplateCreate",
+    "SequenceTemplateRead",
+    "SequenceTemplateUpdate",
 ]

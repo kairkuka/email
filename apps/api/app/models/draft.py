@@ -18,9 +18,13 @@ class Draft(TimestampedModel):
     subject: Mapped[str | None] = mapped_column(String, nullable=True)
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     variant: Mapped[str | None] = mapped_column(String, nullable=True)
-    # approval_status: pending | approved | rejected
+    # approval_status: pending | approved | rejected | sent
     approval_status: Mapped[str] = mapped_column(
         String, nullable=False, default="pending"
+    )
+    # set by the sequence scheduler when this draft was generated for a sequence step
+    sequence_state_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("lead_sequence_states.id"), nullable=True, index=True
     )
 
     lead: Mapped["Lead"] = relationship("Lead", back_populates="drafts")
