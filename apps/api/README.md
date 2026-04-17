@@ -163,6 +163,43 @@ Sequences automate multi-step outreach follow-ups. A **SequenceTemplate** holds 
 `POST /sequences/run-due` returns `{ processed_count, draft_created_count, skipped_count, stopped_count }`.  
 Sending an approved draft (`POST /drafts/{id}/send`) automatically advances the sequence to the next step (or marks it `completed` if no further active steps remain). Each transition writes an `EventLog` entry.
 
+### Region Playbooks
+
+Region playbooks store tone, opening style, proof points, and CTA guidance for a specific geographic region. A campaign's `region` field selects the matching playbook automatically when generating draft content.
+
+**Supported regions:** `MENA`, `Southeast Asia`, `Central Asia`, `Europe`, `US`
+
+V1 rule: only one active playbook per `region_key` is allowed at a time.
+
+#### How campaign region affects draft generation
+
+When a lead's campaign has a non-null `region`, the draft generator looks up the active playbook for that region. If a match is found, the generated subject/body incorporates the playbook's tone, opening style, proof points, and CTA style. If no active playbook exists for the region, a neutral fallback template is used instead.
+
+#### Endpoints
+
+| Method | Path                                          | Description                                            |
+|--------|-----------------------------------------------|--------------------------------------------------------|
+| POST   | /api/v1/region-playbooks                      | Create playbook (validates region_key)                 |
+| GET    | /api/v1/region-playbooks                      | List playbooks (filter: region_key, is_active)         |
+| GET    | /api/v1/region-playbooks/{id}                 | Get by id                                              |
+| GET    | /api/v1/region-playbooks/by-key/{region_key}  | Get active playbook by region key                      |
+| PATCH  | /api/v1/region-playbooks/{id}                 | Update (409 if activating conflicts with existing)     |
+| DELETE | /api/v1/region-playbooks/{id}                 | Delete playbook                                        |
+| POST   | /api/v1/region-playbooks/preview-draft        | Preview region-aware draft without sending             |
+
+#### Preview endpoint
+
+`POST /api/v1/region-playbooks/preview-draft` generates a draft using the active playbook for the given region without persisting anything. Input accepts `region_key` plus optional `lead_id` (to pull campaign/investor context from DB) or inline `investor_name` / `person_name` / `campaign_name`. Returns subject, body, and applied playbook summary.
+
+#### Region-aware scoring
+
+`RegionScoringHelper.enrich_fit_reason(base_reason, region_key)` appends region-specific scoring context to a lead's fit_reason. Each region has distinct key signals:
+- **MENA:** institutional trust, relationship signals, regional relevance
+- **Southeast Asia:** traction data, expansion relevance, scalability
+- **Central Asia:** regional knowledge, local partnerships, cross-border potential
+- **Europe:** GDPR compliance, enterprise readiness, unit economics
+- **US:** market size, competitive differentiation, growth velocity
+
 ### System
 
 | Method | Path              | Description              |
@@ -254,6 +291,7 @@ pytest tests/test_api_leads.py      # lead API tests only
 pytest tests/test_api_drafts.py     # draft + send + message tests only
 pytest tests/test_api_replies.py    # reply sync + classification + reply read tests
 pytest tests/test_api_sequences.py  # sequence builder + scheduler + enrollment tests
+pytest tests/test_api_region_playbooks.py  # region playbooks + draft generation + scoring tests
 pytest tests/test_db.py             # DB smoke tests only
 ```
 
@@ -273,6 +311,7 @@ app/
     mail.py         POST /mail/sync-replies — trigger inbox sync
     replies.py      GET /replies, GET /replies/{id} — inbound-only view
     sequences.py    Sequence template CRUD + step management + run-due
+    region_playbooks.py  Region playbook CRUD + by-key lookup + preview-draft
     sequence_steps.py  Step PATCH + DELETE
     lead_sequences.py  Enrollment + pause/resume/stop
     router.py       Main v1 router (includes all above)
@@ -296,6 +335,8 @@ app/
     reply_sync_service.py   ReplySyncService (fetch → dedup → match → persist → classify)
     reply_classifier.py     Rule-based ReplyClassifier + NextActionSuggestion mapping
     sequence_scheduler.py   SequenceScheduler (run_due + advance_after_send)
+    draft_generator.py      DraftGenerator (template-based region-aware draft assembly)
+    region_scoring.py       RegionScoringHelper (per-region scoring context and fit_reason enrichment)
     mail_providers/
       base.py               MailProvider protocol + SendResult + InboundMessage + ProviderError
       microsoft_graph.py    GraphMailProvider (send + inbox fetch via Graph API)

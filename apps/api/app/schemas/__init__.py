@@ -1,4 +1,11 @@
 from app.schemas.campaign import CampaignCreate, CampaignRead, CampaignUpdate
+from app.schemas.region_playbook import (
+    PreviewDraftRequest,
+    PreviewDraftResponse,
+    RegionPlaybookCreate,
+    RegionPlaybookRead,
+    RegionPlaybookUpdate,
+)
 from app.schemas.common import Page
 from app.schemas.draft import DraftCreate, DraftRead, DraftUpdate
 from app.schemas.investor import InvestorCreate, InvestorRead, InvestorUpdate
@@ -25,6 +32,11 @@ from app.schemas.sequence import (
 
 __all__ = [
     "CampaignCreate",
+    "PreviewDraftRequest",
+    "PreviewDraftResponse",
+    "RegionPlaybookCreate",
+    "RegionPlaybookRead",
+    "RegionPlaybookUpdate",
     "CampaignRead",
     "CampaignUpdate",
     "CampaignRef",

@@ -7,6 +7,7 @@ from app.api.v1.lead_sequences import router as lead_sequences_router
 from app.api.v1.leads import router as leads_router
 from app.api.v1.mail import router as mail_router
 from app.api.v1.messages import router as messages_router
+from app.api.v1.region_playbooks import router as region_playbooks_router
 from app.api.v1.replies import router as replies_router
 from app.api.v1.sequence_steps import router as sequence_steps_router
 from app.api.v1.sequences import router as sequences_router
@@ -29,3 +30,6 @@ router.include_router(replies_router, prefix="/replies", tags=["replies"])
 router.include_router(sequences_router, prefix="/sequences", tags=["sequences"])
 router.include_router(sequence_steps_router, prefix="/sequence-steps", tags=["sequence-steps"])
 router.include_router(lead_sequences_router, tags=["lead-sequences"])
+router.include_router(
+    region_playbooks_router, prefix="/region-playbooks", tags=["region-playbooks"]
+)

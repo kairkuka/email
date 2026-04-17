@@ -7,6 +7,8 @@ from app.services.mail_providers.microsoft_graph import GraphMailProvider
 from app.services.mail_service import MailService
 from app.services.reply_classifier import ReplyClassifier
 from app.services.reply_sync_service import ReplySyncService
+from app.services.draft_generator import DraftGenerator
+from app.services.region_scoring import RegionScoringHelper
 from app.services.sequence_scheduler import SequenceScheduler
 
 
@@ -45,3 +47,11 @@ def get_reply_sync_service(
 
 def get_sequence_scheduler() -> SequenceScheduler:
     return SequenceScheduler()
+
+
+def get_draft_generator() -> DraftGenerator:
+    return DraftGenerator()
+
+
+def get_region_scoring_helper() -> RegionScoringHelper:
+    return RegionScoringHelper()
