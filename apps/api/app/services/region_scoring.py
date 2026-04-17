@@ -96,6 +96,9 @@ class RegionScoringHelper:
         if ctx is None:
             return base_reason or ""
         region_note = f"Region context ({ctx.region_key}): {ctx.notes}"
+        # Idempotency guard: don't append if already present.
+        if base_reason and region_note in base_reason:
+            return base_reason
         if base_reason:
             return f"{base_reason}\n\n{region_note}"
         return region_note

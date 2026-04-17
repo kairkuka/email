@@ -8,6 +8,7 @@ from app.services.mail_service import MailService
 from app.services.reply_classifier import ReplyClassifier
 from app.services.reply_sync_service import ReplySyncService
 from app.services.draft_generator import DraftGenerator
+from app.services.lead_scoring_service import LeadScoringService
 from app.services.region_scoring import RegionScoringHelper
 from app.services.sequence_scheduler import SequenceScheduler
 
@@ -55,3 +56,10 @@ def get_draft_generator() -> DraftGenerator:
 
 def get_region_scoring_helper() -> RegionScoringHelper:
     return RegionScoringHelper()
+
+
+def get_lead_scoring_service(
+    db: Session = Depends(get_db),
+    scoring_helper: RegionScoringHelper = Depends(get_region_scoring_helper),
+) -> LeadScoringService:
+    return LeadScoringService(db=db, scoring_helper=scoring_helper)

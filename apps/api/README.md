@@ -44,11 +44,26 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 | Method | Path                            | Description                  |
 |--------|---------------------------------|------------------------------|
-| POST   | /api/v1/leads                   | Create (validates campaign_id + investor_id) |
-| GET    | /api/v1/leads                   | List (filter: campaign_id/investor_id/status/owner) |
-| GET    | /api/v1/leads/{id}              | Get by id (includes campaign + investor refs) |
-| PATCH  | /api/v1/leads/{id}              | Partial update                |
-| DELETE | /api/v1/leads/{id}              | Delete (409 if drafts/messages exist) |
+| POST   | /api/v1/leads                         | Create (validates campaign_id + investor_id) |
+| GET    | /api/v1/leads                         | List (filter: campaign_id/investor_id/status/owner) |
+| GET    | /api/v1/leads/{id}                    | Get by id (includes campaign + investor refs) |
+| PATCH  | /api/v1/leads/{id}                    | Partial update                |
+| DELETE | /api/v1/leads/{id}                    | Delete (409 if drafts/messages exist) |
+| POST   | /api/v1/leads/{id}/score              | Enrich fit_reason with region-aware scoring context |
+| POST   | /api/v1/leads/score-batch             | Batch-enrich fit_reason for a list of lead IDs |
+| POST   | /api/v1/leads/{id}/generate-draft     | Generate and persist a pending Draft from region playbook |
+| GET    | /api/v1/leads/{id}/draft-preview      | Preview draft content without persisting |
+| GET    | /api/v1/leads/{id}/detail             | Extended read with counts, region key, and latest next-action |
+
+**Lead scoring** (, ) enriches  with the campaign region's scoring context from . The  field is always preserved as-is (user-provided). Scoring is idempotent: re-scoring a lead that already has region context will not double-append.
+
+**Draft generation** () calls  with the campaign's region playbook, persists the result as a  with  and . Multiple drafts per lead are allowed — the caller chooses which to approve and send.
+
+> **V1 rule:** Draft generation is fully template/playbook-based (no LLM). Content is deterministic string assembly from playbook fields.
+
+**Draft preview** () generates subject/body using the same pipeline but does not persist a Draft row.
+
+**Lead detail** () returns the standard lead fields plus: region_key, draft_count, outbound_count, inbound_count, active_sequence_state_id, and latest_next_action from the most recent classified inbound reply.
 
 ### Drafts
 
@@ -292,6 +307,7 @@ pytest tests/test_api_drafts.py     # draft + send + message tests only
 pytest tests/test_api_replies.py    # reply sync + classification + reply read tests
 pytest tests/test_api_sequences.py  # sequence builder + scheduler + enrollment tests
 pytest tests/test_api_region_playbooks.py  # region playbooks + draft generation + scoring tests
+pytest tests/test_api_lead_intelligence.py    # lead scoring, generate-draft, preview, detail tests
 pytest tests/test_db.py             # DB smoke tests only
 ```
 
@@ -337,6 +353,7 @@ app/
     sequence_scheduler.py   SequenceScheduler (run_due + advance_after_send)
     draft_generator.py      DraftGenerator (template-based region-aware draft assembly)
     region_scoring.py       RegionScoringHelper (per-region scoring context and fit_reason enrichment)
+    lead_scoring_service.py LeadScoringService (score_lead + score_batch with EventLog entries)
     mail_providers/
       base.py               MailProvider protocol + SendResult + InboundMessage + ProviderError
       microsoft_graph.py    GraphMailProvider (send + inbox fetch via Graph API)

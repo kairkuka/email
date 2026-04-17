@@ -9,7 +9,16 @@ from app.schemas.region_playbook import (
 from app.schemas.common import Page
 from app.schemas.draft import DraftCreate, DraftRead, DraftUpdate
 from app.schemas.investor import InvestorCreate, InvestorRead, InvestorUpdate
-from app.schemas.lead import CampaignRef, InvestorRef, LeadCreate, LeadRead, LeadUpdate
+from app.schemas.lead import (
+    CampaignRef,
+    InvestorRef,
+    LeadCreate,
+    LeadDetailRead,
+    LeadRead,
+    LeadUpdate,
+    ScoreBatchRequest,
+    ScoreBatchResponse,
+)
 from app.schemas.message import MessageRead, SendResponse
 from app.schemas.reply import (
     LeadRef,
@@ -49,9 +58,12 @@ __all__ = [
     "InvestorUpdate",
     "InvestorRef",
     "LeadCreate",
+    "LeadDetailRead",
     "LeadRead",
     "LeadUpdate",
     "LeadRef",
+    "ScoreBatchRequest",
+    "ScoreBatchResponse",
     "LeadSequenceStateRead",
     "MessageRead",
     "NextActionSuggestion",
