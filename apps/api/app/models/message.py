@@ -13,8 +13,9 @@ if TYPE_CHECKING:
 class Message(TimestampedModel):
     __tablename__ = "messages"
 
-    lead_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("leads.id"), nullable=False, index=True
+    # nullable to support unmatched inbound replies (lead not yet identified)
+    lead_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("leads.id"), nullable=True, index=True
     )
     # provider: outlook | gmail | smtp (future)
     provider: Mapped[str] = mapped_column(String, nullable=False)
@@ -24,8 +25,12 @@ class Message(TimestampedModel):
     direction: Mapped[str] = mapped_column(String, nullable=False)
     subject: Mapped[str | None] = mapped_column(String, nullable=True)
     body_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
-    sent_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    # timestamp: sent_at for outbound, received_at for inbound
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # inbound-only fields
+    from_email: Mapped[str | None] = mapped_column(String, nullable=True)
+    from_name: Mapped[str | None] = mapped_column(String, nullable=True)
+    # reply classification result (interested | maybe_later | pass | etc.)
+    classification: Mapped[str | None] = mapped_column(String, nullable=True)
 
-    lead: Mapped["Lead"] = relationship("Lead", back_populates="messages")
+    lead: Mapped["Lead | None"] = relationship("Lead", back_populates="messages")

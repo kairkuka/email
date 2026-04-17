@@ -5,6 +5,8 @@ from app.core.config import get_settings
 from app.db.session import get_db
 from app.services.mail_providers.microsoft_graph import GraphMailProvider
 from app.services.mail_service import MailService
+from app.services.reply_classifier import ReplyClassifier
+from app.services.reply_sync_service import ReplySyncService
 
 
 class Pagination:
@@ -31,3 +33,10 @@ def get_mail_service(
     provider: GraphMailProvider = Depends(get_mail_provider),
 ) -> MailService:
     return MailService(db=db, provider=provider)
+
+
+def get_reply_sync_service(
+    db: Session = Depends(get_db),
+    provider: GraphMailProvider = Depends(get_mail_provider),
+) -> ReplySyncService:
+    return ReplySyncService(db=db, provider=provider, classifier=ReplyClassifier())

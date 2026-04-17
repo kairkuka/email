@@ -71,6 +71,56 @@ The send endpoint requires the draft to have both `subject` and `body` set, and 
 | GET    | /api/v1/messages                | List (filter: lead_id)        |
 | GET    | /api/v1/messages/{id}           | Get by id                     |
 
+### Reply Sync
+
+| Method | Path                            | Description                                             |
+|--------|---------------------------------|---------------------------------------------------------|
+| POST   | /api/v1/mail/sync-replies       | Fetch inbox, match replies to leads, persist, classify   |
+
+Query param: `?max_results=50` (default 50).  
+Response: `{ fetched_count, matched_count, unmatched_count, created_count }`.  
+Idempotent — already-synced messages (same `provider_message_id`) are skipped.
+
+> **V1 matching (conservative):**
+> 1. Exact `provider_thread_id` match against an existing outbound `Message` row.
+> 2. Fallback: `from_email` matches the investor's `contact_email`, and there is exactly one active (`sent` or `contacted`) lead for that investor.
+> 3. Otherwise: message is stored unmatched (`lead_id=null`) for manual review.
+
+### Replies (inbound messages)
+
+| Method | Path                            | Description                                             |
+|--------|---------------------------------|---------------------------------------------------------|
+| GET    | /api/v1/replies                 | List inbound messages (filter: lead_id, classification, matched) |
+| GET    | /api/v1/replies/{id}            | Detail — includes matched lead ref + next_action suggestion |
+
+Filters: `?lead_id=…`, `?classification=interested`, `?matched=true|false`.
+
+#### Classification labels
+
+| Label            | Meaning                                        |
+|------------------|------------------------------------------------|
+| `interested`     | Positive reply, wants to meet or learn more    |
+| `ask_for_deck`   | Requests pitch deck / materials                |
+| `ask_for_data_room` | Requests financials / data room / DD       |
+| `maybe_later`    | Soft pass, asks to reconnect later             |
+| `redirect`       | Refers to another contact at the firm          |
+| `pass`           | Hard pass, not investing                       |
+| `bounced`        | Delivery failure / auto-reply bounce           |
+| `unclear`        | None matched — needs manual review             |
+
+#### Next-action suggestions (returned in `GET /replies/{id}`)
+
+| Classification     | `action_type`       | `suggested_status` |
+|--------------------|---------------------|--------------------|
+| `interested`       | `schedule_meeting`  | `replied`          |
+| `ask_for_deck`     | `send_deck`         | `replied`          |
+| `ask_for_data_room`| `send_data_room`    | `replied`          |
+| `maybe_later`      | `set_revisit`       | `replied`          |
+| `redirect`         | `update_contact`    | `replied`          |
+| `pass`             | `close_lead`        | `rejected`         |
+| `bounced`          | `mark_bounced`      | `bounced`          |
+| `unclear`          | `review_manually`   | `replied`          |
+
 ### System
 
 | Method | Path              | Description              |
@@ -160,22 +210,25 @@ pytest tests/test_api_campaigns.py  # campaign API tests only
 pytest tests/test_api_investors.py  # investor API tests only
 pytest tests/test_api_leads.py      # lead API tests only
 pytest tests/test_api_drafts.py     # draft + send + message tests only
+pytest tests/test_api_replies.py    # reply sync + classification + reply read tests
 pytest tests/test_db.py             # DB smoke tests only
 ```
 
-The draft send tests use a mocked `MailProvider` injected via `app.dependency_overrides[get_mail_provider]`. No real network calls are made.
+All provider-touching tests inject a mock via `app.dependency_overrides[get_mail_provider]`. No real Microsoft Graph calls are made.
 
 ## Project Structure
 
 ```
 app/
   api/v1/
-    deps.py         Pagination + get_mail_provider/get_mail_service dependencies
+    deps.py         Pagination + get_mail_provider/get_mail_service/get_reply_sync_service
     campaigns.py    Campaign CRUD endpoints
     investors.py    Investor CRUD endpoints
     leads.py        Lead CRUD endpoints
     drafts.py       Draft CRUD + send endpoint
-    messages.py     Message read endpoints
+    messages.py     Message read endpoints (all directions)
+    mail.py         POST /mail/sync-replies — trigger inbox sync
+    replies.py      GET /replies, GET /replies/{id} — inbound-only view
     router.py       Main v1 router (includes all above)
   core/             Config, logging
   db/
@@ -188,21 +241,28 @@ app/
     investor.py     InvestorCreate / Read / Update
     lead.py         LeadCreate / Read / Update + nested refs
     draft.py        DraftCreate / Read / Update
-    message.py      MessageRead + SendResponse
+    message.py      MessageRead (all directions) + SendResponse
+    reply.py        ReplySyncResponse / ReplyRead / ReplyDetailRead / NextActionSuggestion
   services/
     mail_service.py         MailService orchestrator (validate → send → persist)
+    reply_sync_service.py   ReplySyncService (fetch → dedup → match → persist → classify)
+    reply_classifier.py     Rule-based ReplyClassifier + NextActionSuggestion mapping
     mail_providers/
-      base.py               MailProvider protocol + SendResult + ProviderError
-      microsoft_graph.py    GraphMailProvider (OAuth2 client-credentials + two-step send)
+      base.py               MailProvider protocol + SendResult + InboundMessage + ProviderError
+      microsoft_graph.py    GraphMailProvider (send + inbox fetch via Graph API)
   main.py           FastAPI app entrypoint
 migrations/         Alembic migration scripts
+  versions/
+    9b24de3b708e_initial_schema.py
+    2aba6292d31e_add_reply_fields_to_messages.py
 tests/
   conftest.py       In-memory test DB + TestClient setup
   test_api_campaigns.py
   test_api_investors.py
   test_api_leads.py
-  test_api_drafts.py  Draft CRUD + send + message tests (mocked provider)
-  test_db.py        ORM smoke tests
+  test_api_drafts.py    Draft CRUD + send + message tests (mocked provider)
+  test_api_replies.py   Reply sync + classification + reply read tests (mocked provider)
+  test_db.py            ORM smoke tests
   test_health.py
 ```
 

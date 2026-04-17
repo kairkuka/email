@@ -6,6 +6,9 @@ message draft in the sender mailbox and immediately sends it via Graph API.
 The two-step create-then-send approach is used so we can capture the
 provider_message_id and provider_thread_id from the draft response.
 
+Inbox fetch uses the mailFolders/inbox/messages endpoint, ordered by
+receivedDateTime descending.
+
 All HTTP calls are synchronous (httpx).  This keeps the provider simple and
 consistent with the rest of the sync FastAPI codebase.
 """
@@ -15,11 +18,14 @@ from datetime import datetime, timezone
 import httpx
 
 from app.core.config import Settings
-from app.services.mail_providers.base import ProviderError, SendResult
+from app.services.mail_providers.base import InboundMessage, ProviderError, SendResult
 
 logger = logging.getLogger(__name__)
 
 _GRAPH_SCOPE = "https://graph.microsoft.com/.default"
+_INBOX_SELECT = (
+    "id,internetMessageId,conversationId,subject,bodyPreview,from,receivedDateTime"
+)
 
 
 class GraphMailProvider:
@@ -39,6 +45,10 @@ class GraphMailProvider:
             provider_thread_id=conversation_id,
             sent_at=datetime.now(timezone.utc),
         )
+
+    def fetch_inbox_messages(self, max_results: int = 50) -> list[InboundMessage]:
+        token = self._get_token()
+        return self._list_inbox(token, max_results)
 
     # ------------------------------------------------------------------
     # Private helpers
@@ -125,3 +135,52 @@ class GraphMailProvider:
             raise ProviderError(f"Failed to send message: {exc}") from exc
 
         return msg_id, conv_id
+
+    def _list_inbox(self, token: str, max_results: int) -> list[InboundMessage]:
+        s = self._settings
+        if not s.microsoft_sender_email:
+            raise ProviderError("MICROSOFT_SENDER_EMAIL is not configured.")
+
+        headers = {"Authorization": f"Bearer {token}"}
+        base = s.microsoft_graph_base_url
+        sender = s.microsoft_sender_email
+        url = f"{base}/users/{sender}/mailFolders/inbox/messages"
+
+        try:
+            resp = httpx.get(
+                url,
+                headers=headers,
+                params={
+                    "$top": max_results,
+                    "$select": _INBOX_SELECT,
+                    "$orderby": "receivedDateTime desc",
+                },
+                timeout=30,
+            )
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            logger.error("Graph inbox fetch failed: %s", exc)
+            raise ProviderError(f"Failed to fetch inbox: {exc}") from exc
+
+        messages: list[InboundMessage] = []
+        for item in resp.json().get("value", []):
+            from_addr = item.get("from", {}).get("emailAddress", {})
+            received_raw: str = item.get("receivedDateTime", "")
+            try:
+                received_at = datetime.fromisoformat(received_raw.replace("Z", "+00:00"))
+            except (ValueError, AttributeError):
+                received_at = datetime.now(timezone.utc)
+
+            messages.append(
+                InboundMessage(
+                    provider_message_id=item["id"],
+                    provider_thread_id=item.get("conversationId"),
+                    subject=item.get("subject"),
+                    body_preview=item.get("bodyPreview"),
+                    from_email=from_addr.get("address", ""),
+                    from_name=from_addr.get("name"),
+                    received_at=received_at,
+                    internet_message_id=item.get("internetMessageId"),
+                )
+            )
+        return messages
