@@ -1,4 +1,10 @@
-from fastapi import Query
+from fastapi import Depends, Query
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.db.session import get_db
+from app.services.mail_providers.microsoft_graph import GraphMailProvider
+from app.services.mail_service import MailService
 
 
 class Pagination:
@@ -14,3 +20,14 @@ class Pagination:
     ) -> None:
         self.limit = limit
         self.offset = offset
+
+
+def get_mail_provider() -> GraphMailProvider:
+    return GraphMailProvider(settings=get_settings())
+
+
+def get_mail_service(
+    db: Session = Depends(get_db),
+    provider: GraphMailProvider = Depends(get_mail_provider),
+) -> MailService:
+    return MailService(db=db, provider=provider)

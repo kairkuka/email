@@ -50,6 +50,27 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 | PATCH  | /api/v1/leads/{id}              | Partial update                |
 | DELETE | /api/v1/leads/{id}              | Delete (409 if drafts/messages exist) |
 
+### Drafts
+
+| Method | Path                            | Description                  |
+|--------|---------------------------------|------------------------------|
+| POST   | /api/v1/drafts                  | Create draft (validates lead_id) |
+| GET    | /api/v1/drafts                  | List (filter: lead_id/approval_status) |
+| GET    | /api/v1/drafts/{id}             | Get by id                     |
+| PATCH  | /api/v1/drafts/{id}             | Partial update (subject/body/variant/approval_status) |
+| POST   | /api/v1/drafts/{id}/send        | Send via Outlook; returns SendResponse |
+
+The send endpoint requires the draft to have both `subject` and `body` set, and the linked investor to have a `contact_email`. Sending marks the draft `approval_status="sent"` and the lead `status="sent"`. All DB changes are committed atomically after the provider call.
+
+> **V1 constraint:** A single sender mailbox is used for all outbound emails. Configure `MICROSOFT_SENDER_EMAIL` to the mailbox identity. Reply sync and multi-sender support are out of scope for V1.
+
+### Messages (read-only)
+
+| Method | Path                            | Description                  |
+|--------|---------------------------------|------------------------------|
+| GET    | /api/v1/messages                | List (filter: lead_id)        |
+| GET    | /api/v1/messages/{id}           | Get by id                     |
+
 ### System
 
 | Method | Path              | Description              |
@@ -138,18 +159,23 @@ pytest -v                       # verbose
 pytest tests/test_api_campaigns.py  # campaign API tests only
 pytest tests/test_api_investors.py  # investor API tests only
 pytest tests/test_api_leads.py      # lead API tests only
+pytest tests/test_api_drafts.py     # draft + send + message tests only
 pytest tests/test_db.py             # DB smoke tests only
 ```
+
+The draft send tests use a mocked `MailProvider` injected via `app.dependency_overrides[get_mail_provider]`. No real network calls are made.
 
 ## Project Structure
 
 ```
 app/
   api/v1/
-    deps.py         Pagination query dependency
+    deps.py         Pagination + get_mail_provider/get_mail_service dependencies
     campaigns.py    Campaign CRUD endpoints
     investors.py    Investor CRUD endpoints
     leads.py        Lead CRUD endpoints
+    drafts.py       Draft CRUD + send endpoint
+    messages.py     Message read endpoints
     router.py       Main v1 router (includes all above)
   core/             Config, logging
   db/
@@ -161,7 +187,13 @@ app/
     campaign.py     CampaignCreate / Read / Update
     investor.py     InvestorCreate / Read / Update
     lead.py         LeadCreate / Read / Update + nested refs
-  services/         Business logic (future)
+    draft.py        DraftCreate / Read / Update
+    message.py      MessageRead + SendResponse
+  services/
+    mail_service.py         MailService orchestrator (validate → send → persist)
+    mail_providers/
+      base.py               MailProvider protocol + SendResult + ProviderError
+      microsoft_graph.py    GraphMailProvider (OAuth2 client-credentials + two-step send)
   main.py           FastAPI app entrypoint
 migrations/         Alembic migration scripts
 tests/
@@ -169,6 +201,7 @@ tests/
   test_api_campaigns.py
   test_api_investors.py
   test_api_leads.py
+  test_api_drafts.py  Draft CRUD + send + message tests (mocked provider)
   test_db.py        ORM smoke tests
   test_health.py
 ```
@@ -182,11 +215,19 @@ mypy app/
 
 ## Environment Variables
 
-| Variable             | Default                       | Description            |
-|----------------------|-------------------------------|------------------------|
-| `APP_ENV`            | `development`                 | Environment name       |
-| `APP_HOST`           | `0.0.0.0`                     | Bind host              |
-| `APP_PORT`           | `8000`                        | Bind port              |
-| `APP_LOG_LEVEL`      | `INFO`                        | Log level              |
-| `APP_CORS_ORIGINS`   | `http://localhost:3000`       | Comma-separated CORS   |
-| `APP_DATABASE_URL`   | `sqlite:///./data/dev.db`     | SQLAlchemy DB URL      |
+| Variable                      | Default                              | Description                            |
+|-------------------------------|--------------------------------------|----------------------------------------|
+| `APP_ENV`                     | `development`                        | Environment name                       |
+| `APP_HOST`                    | `0.0.0.0`                            | Bind host                              |
+| `APP_PORT`                    | `8000`                               | Bind port                              |
+| `APP_LOG_LEVEL`               | `INFO`                               | Log level                              |
+| `APP_CORS_ORIGINS`            | `http://localhost:3000`              | Comma-separated CORS                   |
+| `APP_DATABASE_URL`            | `sqlite:///./data/dev.db`            | SQLAlchemy DB URL                      |
+| `MICROSOFT_TENANT_ID`         | —                                    | Azure AD tenant (required for send)    |
+| `MICROSOFT_CLIENT_ID`         | —                                    | App registration client ID             |
+| `MICROSOFT_CLIENT_SECRET`     | —                                    | App registration client secret         |
+| `MICROSOFT_SENDER_EMAIL`      | —                                    | Mailbox address used as sender (V1 single mailbox) |
+| `MICROSOFT_AUTHORITY_URL`     | `https://login.microsoftonline.com`  | OAuth2 authority base URL              |
+| `MICROSOFT_GRAPH_BASE_URL`    | `https://graph.microsoft.com/v1.0`   | Graph API base URL                     |
+
+Each Microsoft variable is also accepted with the `APP_` prefix (e.g. `APP_MICROSOFT_TENANT_ID`).
