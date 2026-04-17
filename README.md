@@ -145,3 +145,111 @@ Duplicates within the same request batch are also detected. Duplicate investors 
 
 `investor_status` is one of `"created"` | `"duplicate"` | `"error"`.
 `lead_status` is one of `"created"` | `"skipped"` | `null` (when no `campaign_id` was provided).
+
+## Investor Discovery
+
+The discovery workflow lets you search for investor candidates, review them, and promote selected results directly into the CRM.  V1 uses a provider abstraction so real data sources (Crunchbase, Apollo, LinkedIn, etc.) can be wired in later without changing any service or endpoint code.  The default V1 provider is a deterministic mock — no external network calls occur.
+
+### Provider abstraction
+
+```
+app/services/discovery_providers/
+  base.py           DiscoveryProvider protocol + CandidateRow dataclass
+  mock_provider.py  Deterministic mock — 5 candidates across all supported regions
+```
+
+Real providers implement the same `search(region, country, thesis, stage) -> list[CandidateRow]` interface and can be injected via the `get_discovery_provider` dependency in `deps.py`.
+
+### Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/v1/discovery/searches` | Create a discovery search definition |
+| `GET` | `/api/v1/discovery/searches` | List searches (filter by `campaign_id`, `status`) |
+| `GET` | `/api/v1/discovery/searches/{id}` | Get one search |
+| `POST` | `/api/v1/discovery/searches/{id}/run` | Execute search using configured provider |
+| `GET` | `/api/v1/discovery/searches/{id}/results` | List results (filter by `review_status`, `country`, `region`) |
+| `PATCH` | `/api/v1/discovery/results/{id}` | Update `review_status` or `notes` |
+| `POST` | `/api/v1/discovery/results/{id}/promote` | Promote one result into CRM |
+| `POST` | `/api/v1/discovery/searches/{id}/promote-selected` | Bulk-promote selected result IDs |
+
+### Create and run a search
+
+```json
+POST /api/v1/discovery/searches
+{
+  "query_name": "MENA Fintech Seed",
+  "campaign_id": "optional-uuid",
+  "region": "MENA",
+  "thesis": "fintech",
+  "stage": "Seed",
+  "source_type": "mock"
+}
+```
+
+Then trigger the run:
+
+```
+POST /api/v1/discovery/searches/{search_id}/run
+```
+
+Response includes `new_results`, `duplicate_results`, and `total_results`.  Running the same search again skips already-stored results.
+
+### Review workflow
+
+Results start with `review_status: "new"`.  Supported transitions:
+
+| Status | Meaning |
+|--------|---------|
+| `new` | Just discovered, not yet reviewed |
+| `shortlisted` | Flagged for promotion |
+| `rejected` | Discarded from this search |
+| `promoted` | Pushed into the CRM (set automatically on promote) |
+
+```
+PATCH /api/v1/discovery/results/{result_id}
+{ "review_status": "shortlisted" }
+```
+
+### Promote to CRM
+
+Promotion converts a `DiscoveryResult` into an `Investor` (and optionally a `Lead`) using the existing intake/dedup pipeline:
+
+- Dedup rules from `InvestorIntakeService` still apply (email → linkedin → website+name)
+- If the parent search has a `campaign_id`, a `Lead` with `status: "sourced"` is created
+- `DiscoveryResult.review_status` is set to `"promoted"` automatically
+
+```
+POST /api/v1/discovery/results/{result_id}/promote
+```
+
+Response:
+
+```json
+{
+  "result_id": "uuid",
+  "investor_status": "created",
+  "investor_id": "uuid",
+  "lead_status": "created",
+  "lead_id": "uuid",
+  "campaign_id": "uuid"
+}
+```
+
+### Bulk promote
+
+```
+POST /api/v1/discovery/searches/{search_id}/promote-selected
+{ "result_ids": ["uuid1", "uuid2"] }
+```
+
+Returns counts of `promoted` vs `skipped` and per-result details.  No "promote all" endpoint in V1 — selection is explicit.
+
+### Event log entries
+
+| Action | Trigger |
+|--------|---------|
+| `discovery.search_created` | Search record persisted |
+| `discovery.search_run` | Provider executed, results stored |
+| `discovery.result_reviewed` | `review_status` patched |
+| `discovery.result_promoted` | Result pushed into CRM |

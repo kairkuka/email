@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.v1.campaigns import router as campaigns_router
+from app.api.v1.discovery import router as discovery_router
 from app.api.v1.drafts import router as drafts_router
 from app.api.v1.investors import router as investors_router
 from app.api.v1.lead_sequences import router as lead_sequences_router
@@ -33,3 +34,4 @@ router.include_router(lead_sequences_router, tags=["lead-sequences"])
 router.include_router(
     region_playbooks_router, prefix="/region-playbooks", tags=["region-playbooks"]
 )
+router.include_router(discovery_router, prefix="/discovery", tags=["discovery"])
